@@ -1,4 +1,35 @@
-# Live Local Subtitles
+# Live Subtitles
+
+## Приложение для Windows 10 и 11 (x64)
+
+**[Скачать ZIP с программой и инструкцией](https://github.com/Wyzzi/live-subtitles/releases/download/desktop-1.0/LiveSubtitles-Windows-x64.zip)**
+
+Распакуйте архив и запустите `LiveSubtitles.exe`. Python для запуска готовой сборки не нужен.
+
+- **В реальном времени.** Выберите устройство или приложение, язык речи и движок. Нажмите F8 или кнопку запуска. Положение, размер, цвет и фон субтитров можно изменить. При желании включите запись сеанса в SRT.
+- **Для видеофайлов.** Выберите файлы и звуковую дорожку. Программа создаст SRT с таймкодами и, по выбору, TXT. По умолчанию результат сохраняется рядом с видео.
+- **Локальный режим.** Whisper работает на процессоре. При первом использовании потребуется загрузить модель.
+- **Облачный режим.** Для Deepgram Nova-3 и Яндекс SpeechKit укажите собственный ключ в приложении. Выбранный звук передаётся провайдеру, возможна плата за распознавание. Ключи защищены Windows DPAPI и сохраняются в `%LOCALAPPDATA%\LiveSubtitles\settings.json`. Не публикуйте этот файл.
+
+[Инструкция по настройке](docs/Инструкция.txt)
+
+### Сборка приложения из исходников
+
+Установите Python 3.13 x64 и положите `ffmpeg.exe` для Windows x64 в корень проекта рядом с `build.cmd`. Выполните в PowerShell из этой папки следующие команды.
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r desktop-lock.txt
+.\build.cmd
+```
+
+Результат сборки — `dist\LiveSubtitles.exe`. Для запуска из исходников используйте `.\.venv\Scripts\python.exe desktop.py`. Для проверки распознавания положите короткий монофонический WAV (PCM 16 бит) под именем `sample.wav` в корень и запустите `.\.venv\Scripts\python.exe checks.py`. В тестах облачные сервисы имитируются.
+
+---
+
+# Консольная версия · Live Local Subtitles
+
+Ниже приведены требования и команды для отдельного клиента `subtitles.py`.
 
 Real-time, fully local speech-to-text subtitles for videos, games, or Discord
 calls — built so a deaf person can follow along by reading captions in the
