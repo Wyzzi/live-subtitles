@@ -19,7 +19,7 @@ import engine as eng
 home=Path(os.environ['LOCALAPPDATA'])/'LiveSubtitles'
 config=home/'settings.json'
 folder=Path(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation))/'Live Subtitles'
-providers=['Whisper  ·  на компьютере','Deepgram  ·  Nova-3','Яндекс  ·  SpeechKit']
+providers=['Whisper  ·  на компьютере','Deepgram  ·  Nova-3','Яндекс  ·  SpeechKit','Parakeet  ·  v3 CPU, язык авто']
 user=ctypes.windll.user32
 
 class Captions(QWidget):
@@ -105,16 +105,19 @@ class Window(QWidget):
         self.hot=False
         self.last=0
         self.history=''
-        self.keys=['','','']
-        self.rates=[0,.0048,.1626]
+        self.keys=['']*len(providers)
+        self.rates=[0,.0048,.1626,0]
         self.total=[[0,0] for _ in providers]
         try:
             cfg=json.loads(config.read_text(encoding='utf8'))
         except (OSError,ValueError): cfg={}
-        self.total=cfg.get('total',self.total)
-        self.rates=cfg.get('rates',self.rates)
+        for i, row in enumerate(cfg.get('total',[])[:len(providers)]):
+            self.total[i]=row
+        for i in eng.CLOUD:
+            if i < len(cfg.get('rates',[])):
+                self.rates[i]=cfg['rates'][i]
         for i,c in enumerate(cfg.get('keys',[])):
-            if c:
+            if c and i in eng.CLOUD:
                 try: self.keys[i]=win32crypt.CryptUnprotectData(bytes.fromhex(c),None,None,None,1)[1].decode()
                 except Exception: pass
         box=QVBoxLayout(self)
@@ -327,20 +330,23 @@ class Window(QWidget):
         self.start.setText(('Остановить' if self.job else 'Включить субтитры')+('     F8' if self.hot else ''))
     def remember(self):
         i=self.provider.currentIndex()
-        if i:
+        if i in eng.CLOUD:
             self.keys[i]=self.key.text().strip()
             self.rates[i]=self.rate.value()
     def switch(self):
         i=self.provider.currentIndex()
-        for w in (self.key,self.rate,self.model):
-            self.form.setRowVisible(w,(i==0)==(w is self.model))
+        self.form.setRowVisible(self.model,i==0)
+        self.form.setRowVisible(self.lang,i!=eng.PARAKEET)
+        for w in (self.key,self.rate):
+            self.form.setRowVisible(w,i in eng.CLOUD)
         price=self.rates[i]
         self.key.setText(self.keys[i])
         self.rate.setSuffix(' $ / мин' if i==1 else ' ₽ / 15 с')
         self.rate.setValue(price)
         self.tip.setText(['Для слабого ноутбука начните с tiny. При первом запуске модель скачается с Hugging Face. Звук остаётся на компьютере.',
             'Звук отправляется в Deepgram. <a style="color:#75e3cc" href="https://console.deepgram.com/">Получить ключ</a> · Сверьте цену за минуту.',
-            'Звук отправляется в Яндекс. Нужен API-ключ сервисного аккаунта с ролью ai.speechkit-stt.user. <a style="color:#75e3cc" href="https://console.yandex.cloud/">Консоль</a>'][i])
+            'Звук отправляется в Яндекс. Нужен API-ключ сервисного аккаунта с ролью ai.speechkit-stt.user. <a style="color:#75e3cc" href="https://console.yandex.cloud/">Консоль</a>',
+            'Parakeet TDT 0.6B v3 · язык определяется автоматически. Модель (~660 МБ) загрузится один раз с Hugging Face. Звук остаётся на компьютере.'][i])
         self.meters()
 
     def fill_sources(self, keep=None):
@@ -439,6 +445,7 @@ class Window(QWidget):
     def vswitch(self):
         i=self.vprovider.currentIndex()
         self.video_page.layout().setRowVisible(self.vmodel,i==0)
+        self.video_page.layout().setRowVisible(self.vlang,i!=eng.PARAKEET)
     def vbusy(self,on):
         for w in (self.vadd,self.vremove,self.vclear,self.vprovider,self.vmodel,
                   self.vlang,self.vtrack,self.vsame,self.vtxt,self.vdir,self.vbrowse):
@@ -456,14 +463,14 @@ class Window(QWidget):
             self.vstatus.setText('Добавьте хотя бы один файл.')
             return
         i=self.vprovider.currentIndex()
-        if i and not self.keys[i]:
+        if i in eng.CLOUD and not self.keys[i]:
             self.vstatus.setText('Сначала задайте API-ключ на вкладке «Распознавание».')
             return
         files=[self.vfiles.item(k).data(Qt.UserRole) for k in range(self.vfiles.count())]
         for k in range(self.vfiles.count()):
             self.vfiles.item(k).setText(Path(files[k]).name+'    ·  в очереди')
             self.vfiles.item(k).setForeground(QColor('#e5edf5'))
-        self.vjob=VideoJob(i,self.keys[i] if i else '',self.vmodel.currentText(),
+        self.vjob=VideoJob(i,self.keys[i] if i in eng.CLOUD else '',self.vmodel.currentText(),
             ['ru','en'][self.vlang.currentIndex()],files,folder,self.rates[i],
             srt_dir=None if self.vsame.isChecked() else (self.vdir.text().strip() or None),
             make_txt=self.vtxt.isChecked(),track=self.vtrack.currentData())
@@ -515,7 +522,7 @@ class Window(QWidget):
             self.overlay.hide()
             return
         i=self.provider.currentIndex()
-        if i and (not self.keys[i] or not self.keys[i].isascii() or any(c.isspace() for c in self.keys[i])):
+        if i in eng.CLOUD and (not self.keys[i] or not self.keys[i].isascii() or any(c.isspace() for c in self.keys[i])):
             self.status.setText('Проверьте API-ключ выбранного сервиса.')
             return
         self.save()
@@ -537,10 +544,16 @@ class Window(QWidget):
                 frames+=self.job.frames
                 cost+=self.job.cost
             unit='$' if i==1 else '₽'
+            if i not in eng.CLOUD:
+                rows.append(f'{providers[i].split()[0]}     {frames/600:.1f} мин     локально')
+                continue
             rows.append(f'{providers[i].split()[0]}     {frames/600:.1f} мин     ≈ {cost:.3f} {unit}')
         self.stats.setText('\n'.join(rows))
         if self.job:
             j=self.job
+            if j.engine not in eng.CLOUD:
+                self.meter.setText(f'Сеанс   {j.frames/600:.1f} мин   ·   локально')
+                return
             self.meter.setText(f'Сеанс   {j.frames/600:.1f} мин     ≈ {j.cost:.3f} '+('$' if j.engine==1 else '₽'))
         else: self.meter.setText('Всего   ·   '+rows[self.provider.currentIndex()])
     def tick(self):
@@ -607,6 +620,8 @@ if __name__=='__main__':
     app.setStyle('Fusion')
     app.setStyleSheet(style)
     w=Window()
+    if '--parakeet' in sys.argv:
+        w.vprovider.setCurrentIndex(eng.PARAKEET)
     files=[a for a in sys.argv[1:] if not a.startswith('--') and Path(a).exists()]
     if files:
         w.add_videos(files)

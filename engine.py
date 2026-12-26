@@ -2,6 +2,10 @@ import time, queue, threading, json, math, sys
 from pathlib import Path
 import numpy as np
 from audio_core import SpeechSegmenter
+import parakeet_local as parakeet
+
+PARAKEET = 3
+CLOUD = (1, 2)
 import certifi, grpc, websocket, stt_pb2 as stt
 
 # NOTE: soundcard initialises COM as MTA on the thread that imports it, which
@@ -130,6 +134,10 @@ class Session:
         vad = SpeechSegmenter(.004,400,3.8)
         def decode(x, start):
             if x is None or len(x)<3200: return
+            if self.engine == PARAKEET:
+                result = parakeet.recognize(model, x)
+                self.result(result.text, True, start, start + len(x) / 16000)
+                return
             segments,_ = model.transcribe(x.astype('float32')/32768, language=self.lang,
                 beam_size=1, condition_on_previous_text=False, vad_filter=True,
                 vad_parameters=dict(min_silence_duration_ms=300))
@@ -238,7 +246,10 @@ class Session:
 
     def run(self):
         try:
-            if not self.engine:
+            if self.engine == PARAKEET:
+                self.status(parakeet.LOADING)
+                model = parakeet.load()
+            elif not self.engine:
                 self.status('Загрузка Whisper… При первом запуске нужна сеть.')
                 from faster_whisper import WhisperModel
                 try: model=WhisperModel(self.model, device='cpu', compute_type='int8',local_files_only=True)
@@ -246,7 +257,7 @@ class Session:
             if self.stop.is_set(): return
             self.status('Слушаю звук')
             threading.Thread(target=self.capture,daemon=True).start()
-            if self.engine: self.cloud()
+            if self.engine in CLOUD: self.cloud()
             else: self.local(model)
         except Exception as e:
             msg=str(e)

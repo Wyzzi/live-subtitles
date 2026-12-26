@@ -19,6 +19,7 @@ httpx2==2.18.1
 huggingface-hub==2.7.0
 idna==3.22
 numpy==2.5.5
+onnx-asr==0.13.0
 onnxruntime==1.32.0
 packaging==26.4
 pefile==2024.8.26

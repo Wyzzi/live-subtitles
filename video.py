@@ -1,4 +1,4 @@
-"""Batch subtitles for video files: local Whisper, Deepgram or Yandex SpeechKit.
+"""Batch subtitles for video files: local Whisper, Parakeet, Deepgram or Yandex SpeechKit.
 
 Runs in a worker thread and reports through a queue of events:
     ('status', text) ('progress', 0..1 or None) ('log', text)
@@ -16,7 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
-from engine import options, stt, grpc, certifi
+import parakeet_local as parakeet
+from engine import PARAKEET, options, stt, grpc, certifi
 
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
@@ -309,7 +310,7 @@ def extract_flac(src, dst, ffmpeg, on_progress, cancel, track=None):
     cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
            "-progress", "pipe:1", "-nostats", "-i", str(src),
            "-map", f"0:a:{track or 0}", "-vn", "-ac", "1", "-ar", "16000",
-           "-c:a", "flac", str(dst)]
+           "-c:a", "flac", "-sample_fmt", "s16", str(dst)]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, encoding="utf8", errors="replace",
                             creationflags=CREATE_NO_WINDOW)
@@ -485,6 +486,8 @@ def yandex_options(lang):
 class VideoJob:
     def __init__(self, engine, key, model, lang, files, folder, rate,
                  srt_dir=None, make_txt=True, track=None):
+        if engine == PARAKEET:
+            key, model, lang = "", parakeet.MODEL, "auto"
         self.engine, self.key, self.model, self.lang = engine, key, model, lang
         self.files, self.folder, self.rate = files, folder, rate
         self.srt_dir, self.make_txt, self.track = srt_dir, make_txt, track
@@ -539,7 +542,7 @@ class VideoJob:
     def one(self, src, index, ffmpeg):
         work = src.parent / "_subtitles"
         work.mkdir(exist_ok=True)
-        engine_name = ["whisper", "deepgram", "yandex"][self.engine]
+        engine_name = ["whisper", "deepgram", "yandex", "parakeet"][self.engine]
         track = self.track or 0
         tag = f"{src.stem}.{engine_name}.{self.model or 'nova-3'}.{self.lang}.a{track}"
         cache = work / (tag + ".json")
@@ -560,6 +563,11 @@ class VideoJob:
             if self.engine == 0:
                 self.status(f"Whisper · {src.name}")
                 words = whisper_words(audio, self.model, self.lang, self.progress, self.stop)
+            elif self.engine == PARAKEET:
+                self.status(parakeet.LOADING)
+                parakeet.load()
+                self.status(f"Parakeet · {src.name}")
+                words = parakeet.transcribe(audio, self.progress, self.stop)
             elif self.engine == 1:
                 self.status(f"Deepgram · {src.name}")
                 words = deepgram(audio, self.key, self.lang, self.progress, self.stop)
